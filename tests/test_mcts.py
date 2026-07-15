@@ -192,6 +192,29 @@ class TestBayesianMCTS(unittest.TestCase):
         remembered.memory_counts = np.array([50.0, 0.0, 0.0], dtype=np.float32)
         self.assertEqual(self.mcts._best_root_child().action, "remembered")
 
+    def test_memory_weight_scales_with_subtree_evidence(self):
+        # Against a DEEPLY searched losing line (high effective sample size),
+        # a single memory can't override, but a large dose can — the graded
+        # weighting the distributional backup exists to produce.
+        def build(n_mem):
+            mcts = BayesianMCTS(enable_solver=True)
+            root = DirichletNode(None, None, mcts.prior)
+            root.is_expanded = True
+            remembered = DirichletNode(root, "remembered", [1.0, 0.1, 0.1])
+            remembered.is_expanded = True
+            remembered.memory_counts = np.array([n_mem, 0.0, 0.0], dtype=np.float32)
+            # Reply is strongly winning for the opponent AND heavily searched.
+            reply = DirichletNode(remembered, "reply", [50.0, 0.1, 0.1])
+            remembered.children["reply"] = reply
+            alt = DirichletNode(root, "alt", [1.0, 0.1, 0.3])
+            root.children["remembered"] = remembered
+            root.children["alt"] = alt
+            mcts.root = root
+            return mcts
+
+        self.assertEqual(build(1)._best_root_child().action, "alt")        # weak memory yields
+        self.assertEqual(build(200)._best_root_child().action, "remembered")  # strong memory wins
+
     def test_search_returns_backed_up_root_choice(self):
         root = DirichletNode(None, None, self.mcts.prior)
         root.is_expanded = True

@@ -4,6 +4,8 @@ from typing import Callable, Optional, Any
 from node import DirichletNode
 from game_state import AbstractGameState
 from memory import EpisodicMemoryStore
+from value_histogram import (make_value_atoms, bin_edges, leaf_value_cdfs,
+                             reflect_cdf, spike_cdf, hist_moments, effective_count)
 import random
 
 # --- Optimization Helpers (Replaces scipy.stats for speed) ---
@@ -51,7 +53,9 @@ class BayesianMCTS:
                  memory: Optional[EpisodicMemoryStore] = None,
                  rollout_policy: Optional[Callable[[AbstractGameState], float]] = None,
                  enable_solver: bool = False,
-                 use_thompson_sampling: bool = False):
+                 use_thompson_sampling: bool = False,
+                 n_atoms: int = 11,
+                 leaf_n_quad: int = 32):
         """
         Args:
             prior_counts: [Win, Draw, Loss] counts for initialization. The
@@ -62,6 +66,8 @@ class BayesianMCTS:
             rollout_policy: Function taking a state and returning a reward
                 float. If it also exposes ``parent_wdl(state)``, every child
                 is engine-evaluated at expansion (one soft observation).
+            n_atoms: number of C51 value atoms for the distributional backup.
+            leaf_n_quad: Gauss-Legendre points for the leaf-distribution integral.
         """
         if any(p <= 0 for p in prior_counts):
             raise ValueError("Priors must be strictly positive.")
@@ -72,6 +78,11 @@ class BayesianMCTS:
         self.enable_solver = enable_solver
         self.root: Optional[DirichletNode] = None
         self.use_thompson_sampling = use_thompson_sampling
+
+        self._n_atoms = n_atoms
+        self._n_quad = leaf_n_quad
+        self._atoms = make_value_atoms(n_atoms)
+        self._edges = bin_edges(self._atoms)
 
     def reset(self):
         self.root = None
@@ -322,50 +333,82 @@ class BayesianMCTS:
             # reverse a (w, d, l) triple.
             val = val[::-1] if isinstance(val, tuple) else -val
 
-    @staticmethod
-    def _counts_value(counts) -> float:
-        """E[P(win) - P(loss)] of a count vector, from the mover's perspective."""
-        s = counts.sum()
-        if s <= 0:
-            return 0.0
-        return float((counts[0] - counts[2]) / s)
+    def _memory_adjusted_value(self, cdf: np.ndarray, memory_counts: np.ndarray) -> float:
+        """Decision value of a node, combining its searched value distribution
+        with a memory prior as accumulated evidence.
 
-    def _backup_counts(self, node: DirichletNode, memo: dict):
-        """Minimax backup in count space, re-applying each node's memory prior.
-
-        VPI-guided search under-propagates deep values (it stops visiting a
-        line once locally confident), so we minimax the subtree at the end.
-        But instead of a bare -max over children — which discards a node's
-        own evidence and thus its memory — we work in counts: a node's
-        backed-up counts are the (perspective-flipped) backed-up counts of
-        the opponent's best reply PLUS this node's memory prior. The value is
-        the posterior mean. Memory's weight is then n_mem / (n_mem + strength
-        of the searched line) automatically — no mixing constant to choose.
+        Memory and search are independent evidence about the same value Q, so
+        the posterior mean is their precision-weighted average — NOT a product
+        of their marginals (which cancels when a sharp memory and a sharp
+        searched belief disagree). The searched belief contributes its mean
+        weighted by an effective sample size read off its spread (a settled
+        line has high N and resists memory; a thin one yields to it); memory
+        contributes ``n_mem`` observations at the remembered outcome.
         """
-        if id(node) in memo:
-            return memo[id(node)]
+        mean, var = hist_moments(cdf, self._atoms)
+        n_mem = float(memory_counts.sum())
+        if n_mem <= 0.0:
+            return mean
+        n_search = effective_count(mean, var)
+        mem_mean = float((memory_counts[0] - memory_counts[2]) / n_mem)
+        return (n_search * mean + n_mem * mem_mean) / (n_search + n_mem)
 
-        if node.solved_outcome is not None:
-            c = np.zeros(3, dtype=np.float32)
-            c[{1.0: 0, 0.0: 1, -1.0: 2}[node.solved_outcome]] = 1000.0
-        elif not node.is_expanded or not node.children:
-            c = node.counts  # leaf: its own posterior (prior + memory + eval)
-        else:
-            # The opponent moves next and picks the reply best for them.
-            best = max(node.children.values(),
-                       key=lambda ch: self._counts_value(self._backup_counts(ch, memo)))
-            bc = self._backup_counts(best, memo)
-            # Flip win<->loss for perspective, then re-apply this node's memory.
-            c = np.array([bc[2], bc[1], bc[0]], dtype=np.float32) + node.memory_counts
+    def _all_node_cdfs(self) -> dict:
+        """Distributional (C51) backup for every node under the root.
 
-        memo[id(node)] = c
-        return c
+        Each node's value belief is a histogram over ``n_atoms`` atoms on
+        [-1, 1] (carried as a CDF), in the perspective of the player who moved
+        into it. Solved -> a spike at the proven outcome; leaf -> the exact
+        Dirichlet-Q distribution of its counts; internal -> the negamax
+        max-over-children: reflect each child (v -> -v) and multiply the CDFs
+        (distribution of the max of independent siblings). Memory is applied at
+        the decision (see ``_memory_adjusted_value``), which is where it is
+        injected in these experiments (root children). Leaf quadrature is
+        batched into one call.
+        """
+        nodes, seen, stack = [], set(), [self.root]
+        while stack:
+            n = stack.pop()
+            if id(n) in seen:
+                continue
+            seen.add(id(n))
+            nodes.append(n)
+            if n.is_expanded and n.children:
+                stack.extend(n.children.values())
+
+        cdf: dict = {}
+        leaf_nodes, leaf_alphas = [], []
+        for n in nodes:
+            if n.solved_outcome is not None:
+                cdf[id(n)] = spike_cdf(n.solved_outcome, self._atoms, self._edges)
+            elif not n.is_expanded or not n.children:
+                leaf_nodes.append(n)
+                leaf_alphas.append(np.maximum(n.counts.astype(np.float64), 1e-6))
+
+        if leaf_nodes:
+            rows = leaf_value_cdfs(np.array(leaf_alphas), self._atoms, self._n_quad)
+            for n, row in zip(leaf_nodes, rows):
+                cdf[id(n)] = row
+
+        def resolve(n):
+            if id(n) in cdf:
+                return cdf[id(n)]
+            prod = np.ones(self._n_atoms, dtype=np.float64)
+            for child in n.children.values():
+                prod = prod * resolve(child)
+            node_cdf = reflect_cdf(prod)
+            cdf[id(n)] = node_cdf
+            return node_cdf
+
+        for n in nodes:
+            resolve(n)
+        return cdf
 
     def _best_root_child(self) -> DirichletNode:
-        memo = {}
+        cdf = self._all_node_cdfs()
         return max(
             self.root.children.values(),
-            key=lambda child: (self._counts_value(self._backup_counts(child, memo)),
+            key=lambda child: (self._memory_adjusted_value(cdf[id(child)], child.memory_counts),
                                child.total_strength),
         )
 
