@@ -14,8 +14,13 @@
 #   LC0_BACKEND : lc0 backend for CPU nodes (e.g. blas or eigen); empty = lc0 default
 
 module purge
+module load cudatoolkit/12.8
 module load anaconda3/2023.3
 conda activate "${CONDA_ENV}"
+
+# The lc0 build is CUDA-linked; it needs the CUDA runtime on the library
+# path to start even with a CPU backend (same recipe as CTS lc0 jobs).
+export LD_LIBRARY_PATH=/usr/local/cuda-12.8/lib64:${LD_LIBRARY_PATH:-}
 
 cd "${PROJECT_DIR}"
 mkdir -p logs results

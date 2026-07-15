@@ -45,9 +45,11 @@ class Lc0WDLEvaluator:
         if self.backend:
             cmd.append(f"--backend={self.backend}")
 
+        # stderr merged into stdout: lc0 startup errors (missing libs, bad
+        # weights) surface in the exception below instead of vanishing.
         self._proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True, bufsize=1
+            stderr=subprocess.STDOUT, text=True, bufsize=1
         )
         self._send("uci")
         self._read_until("uciok")
@@ -65,7 +67,9 @@ class Lc0WDLEvaluator:
         while time.time() - t0 < timeout:
             line = self._proc.stdout.readline()
             if not line:
-                raise RuntimeError("lc0 process closed its stdout unexpectedly")
+                tail = "\n".join(lines[-10:]) or "<no output>"
+                raise RuntimeError(
+                    f"lc0 process closed its stdout unexpectedly; last output:\n{tail}")
             lines.append(line.rstrip())
             if token in line:
                 return lines
