@@ -31,9 +31,9 @@ from memory import EpisodicMemoryStore
 
 SUITE_PATH = "data/puzzle_suite.csv"
 RESULTS_DIR = "results"
-WEIGHTS = "nets/maia-1100.pb.gz"
+WEIGHTS = "nets/maia-1800.pb.gz"
 
-VPI_THRESHOLDS = [0.1, 0.03, 0.02, 0.01, 0.005, 0.002, 0.001]
+VPI_THRESHOLDS = [0.1, 0.03, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005]
 MAX_SIMS = 1000
 
 _EVAL = None  # per-worker evaluator
