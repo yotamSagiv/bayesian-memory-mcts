@@ -74,33 +74,45 @@ def condition_color(n_mem, mem_levels):
     return BLUE_RAMP[doses.index(n_mem) % len(BLUE_RAMP)]
 
 
-def plot_frontier(agg, mem_levels, thresholds, out_prefix):
+def plot_frontier(agg, mem_levels, thresholds, out_prefix, show_levels=(0, 3)):
+    """No-memory traces a real speed-accuracy tradeoff (climb the curve);
+    a memory condition sits in the top-left corner and never has to move.
+    Two conditions only — the memory doses are nearly coincident, so the
+    full dose picture belongs in the dose-response figure."""
     fig, ax = plt.subplots(figsize=(6.0, 4.6))
 
-    for n in sorted(mem_levels):
-        pts = [(agg[(n, t)]["sims"], agg[(n, t)]["accuracy"],
-                agg[(n, t)]) for t in sorted(thresholds, reverse=True)
-               if (n, t) in agg]
+    levels = [n for n in show_levels if any((n, t) in agg for t in thresholds)]
+    y_min = 100.0
+    for n in levels:
+        pts = [(agg[(n, t)]["sims"], 100 * agg[(n, t)]["accuracy"], agg[(n, t)])
+               for t in sorted(thresholds, reverse=True) if (n, t) in agg]
         xs = [p[0] for p in pts]
-        ys = [100 * p[1] for p in pts]
+        ys = [p[1] for p in pts]
+        y_min = min(y_min, min(100 * p[2]["acc_lo"] for p in pts))
 
         color = condition_color(n, mem_levels)
         label = "No memory" if n == 0 else f"Memory (n={n})"
-        ax.plot(xs, ys, "-o", color=color, linewidth=2, markersize=6,
-                label=label, zorder=3)
+        ax.errorbar(
+            xs, ys,
+            yerr=[[y - 100 * p[2]["acc_lo"] for y, p in zip(ys, pts)],
+                  [100 * p[2]["acc_hi"] - y for y, p in zip(ys, pts)]],
+            xerr=[[p[0] - p[2]["sims_lo"] for p in pts],
+                  [p[2]["sims_hi"] - p[0] for p in pts]],
+            fmt="-o", color=color, ecolor=color, elinewidth=1.0,
+            capsize=2, markersize=6, linewidth=2, label=label, zorder=3,
+            alpha=0.95,
+        )
+        # Label the top-left anchor point (loosest threshold) directly.
+        ax.annotate(label, (xs[0], ys[0]), textcoords="offset points",
+                    xytext=(8, -4 if n == 0 else 6), fontsize=10, color=color,
+                    fontweight="bold")
 
-        for x, y, a in pts:
-            ax.plot([a["sims_lo"], a["sims_hi"]], [y, y],
-                    color=color, alpha=0.35, linewidth=1.2, zorder=2)
-            ax.plot([x, x], [100 * a["acc_lo"], 100 * a["acc_hi"]],
-                    color=color, alpha=0.35, linewidth=1.2, zorder=2)
-
+    ax.set_ylim(max(0, y_min - 4), 101.5)
     ax.set_xlabel("Mean search iterations to decision", fontsize=12, color=TEXT_PRIMARY)
     ax.set_ylabel("Puzzle accuracy (%)", fontsize=12, color=TEXT_PRIMARY)
-    ax.set_title("Memory shifts the speed–accuracy frontier",
+    ax.set_title("Memory reaches peak accuracy without search",
                  fontsize=13, color=TEXT_PRIMARY, fontweight="bold", loc="left")
     style_ax(ax)
-    ax.legend(frameon=False, fontsize=10, loc="lower right")
 
     fig.tight_layout()
     for ext in ("pdf", "png"):
@@ -113,15 +125,16 @@ def plot_dose_response(agg, mem_levels, dose_threshold, out_prefix):
 
     ns = sorted(mem_levels)
     conds = [agg[(n, dose_threshold)] for n in ns]
+    xpos = list(range(len(ns)))  # categorical spacing: 0/1/3/10 evenly spaced
 
     # Panel A: simulations vs dose (the RT twin)
     ax = axes[0]
     y = [c["sims"] for c in conds]
-    ax.plot(ns, y, "-o", color=BLUE_RAMP[-1], linewidth=2, markersize=6)
-    for n, c in zip(ns, conds):
-        ax.plot([n, n], [c["sims_lo"], c["sims_hi"]],
-                color=BLUE_RAMP[-1], alpha=0.35, linewidth=1.2)
-    ax.set_xlabel("Memory traces (n)", fontsize=12, color=TEXT_PRIMARY)
+    ax.errorbar(xpos, y,
+                yerr=[[c["sims"] - c["sims_lo"] for c in conds],
+                      [c["sims_hi"] - c["sims"] for c in conds]],
+                fmt="-o", color=BLUE_RAMP[-1], ecolor=BLUE_RAMP[-1],
+                elinewidth=1.0, capsize=2, linewidth=2, markersize=6)
     ax.set_ylabel("Mean search iterations", fontsize=12, color=TEXT_PRIMARY)
     ax.set_title("Experience → faster decisions", fontsize=12,
                  color=TEXT_PRIMARY, fontweight="bold", loc="left")
@@ -129,18 +142,20 @@ def plot_dose_response(agg, mem_levels, dose_threshold, out_prefix):
     # Panel B: accuracy vs dose
     ax2 = axes[1]
     y2 = [100 * c["accuracy"] for c in conds]
-    ax2.plot(ns, y2, "-o", color=BLUE_RAMP[-1], linewidth=2, markersize=6)
-    for n, c in zip(ns, conds):
-        ax2.plot([n, n], [100 * c["acc_lo"], 100 * c["acc_hi"]],
-                 color=BLUE_RAMP[-1], alpha=0.35, linewidth=1.2)
-    ax2.set_xlabel("Memory traces (n)", fontsize=12, color=TEXT_PRIMARY)
+    ax2.errorbar(xpos, y2,
+                 yerr=[[100 * (c["accuracy"] - c["acc_lo"]) for c in conds],
+                       [100 * (c["acc_hi"] - c["accuracy"]) for c in conds]],
+                 fmt="-o", color=BLUE_RAMP[-1], ecolor=BLUE_RAMP[-1],
+                 elinewidth=1.0, capsize=2, linewidth=2, markersize=6)
     ax2.set_ylabel("Puzzle accuracy (%)", fontsize=12, color=TEXT_PRIMARY)
     ax2.set_title("Experience → better decisions", fontsize=12,
                   color=TEXT_PRIMARY, fontweight="bold", loc="left")
 
     for a in axes:
         style_ax(a)
-        a.set_xticks(ns)
+        a.set_xticks(xpos)
+        a.set_xticklabels([str(n) for n in ns])
+        a.set_xlabel("Memory traces (n)", fontsize=12, color=TEXT_PRIMARY)
 
     fig.suptitle(f"VPI stopping threshold = {dose_threshold}", fontsize=10,
                  color=TEXT_SECONDARY, x=0.99, ha="right")
