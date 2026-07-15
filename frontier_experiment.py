@@ -17,6 +17,7 @@ Usage:
 """
 import argparse
 import csv
+import random
 import json
 import multiprocessing as mp
 import os
@@ -33,7 +34,7 @@ SUITE_PATH = "data/puzzle_suite.csv"
 RESULTS_DIR = "results"
 WEIGHTS = "nets/maia-1800.pb.gz"
 
-VPI_THRESHOLDS = [0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001]
+VPI_THRESHOLDS = [0.1, 0.05, 0.02, 0.01, 0.005, 0.001]
 # With engine evals at expansion, each iteration costs ~branching-factor
 # engine calls, so 300 iterations is already ~9k evaluations of search.
 MAX_SIMS = 300
@@ -125,6 +126,9 @@ def main():
     mem_levels = args.mem_levels
     tasks = [(row, VPI_THRESHOLDS, mem_levels, args.repeats, args.max_sims)
              for row in puzzles]
+    # The suite is ordered by rating band; shuffle (deterministically) so
+    # hard puzzles interleave and the progress line is an honest ETA.
+    random.Random(0).shuffle(tasks)
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     out_path = args.out or os.path.join(RESULTS_DIR, "frontier_results.json")
