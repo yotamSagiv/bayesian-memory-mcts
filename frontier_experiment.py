@@ -110,8 +110,13 @@ def main():
     parser.add_argument("--backend", type=str, default=None)
     parser.add_argument("--lc0-path", type=str, default="lc0")
     parser.add_argument("--weights", type=str, default=WEIGHTS)
-    parser.add_argument("--engines", type=int, default=2,
-                        help="lc0 processes per worker (double-buffered expansion evals)")
+    parser.add_argument("--engines", type=int, default=1,
+                        help="lc0 processes per worker. Each process carries a "
+                             "~500MB GPU floor (CUDA context + weights), so "
+                             "workers x engines x 0.5GB must fit the card: "
+                             "32x2 saturated a 40GB A100. 2 enables "
+                             "double-buffered expansion evals (~1.9x protocol "
+                             "win) when memory allows.")
     parser.add_argument("--cache-root", type=str, default="cache",
                         help="persistent WDL cache dir ('' disables)")
     parser.add_argument("--backend-opts", type=str, default="",

@@ -11,9 +11,13 @@
 # Runs on a GPU node: the lc0 binary is dynamically linked against CUDA 12
 # (libcublas.so.12 etc.), which only exists on della's GPU nodes — same
 # reason every CTS lc0 job requests --gres=gpu:1. All worker processes
-# share the one GPU. GPU *memory* is the binding constraint: at lc0's
-# default buffer sizing, 64 engine processes filled a 40GB A100 and
-# stalled at 0% utilization — hence max_batch=8 below.
+# share the one GPU. GPU *memory* is the binding constraint: each lc0
+# process has a ~500MB floor (CUDA context + weights) that backend
+# options cannot reduce, so workers x engines x 0.5GB must clear the
+# card. 64 processes filled a 40GB A100 (one run stalled at 0% util,
+# another ran — cliff-edge behaviour); the runner defaults to 1 engine
+# per worker (32 processes ~ 19GB). max_batch=8 below trims the
+# variable buffer on top of the floor.
 #
 # Required --export vars:
 #   PROJECT_DIR : absolute path to the bayesian-memory-mcts checkout on della
