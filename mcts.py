@@ -428,17 +428,22 @@ class BayesianMCTS:
         return cdf
 
     def _best_root_child(self) -> DirichletNode:
-        # Distributional backup for each node's value spread (memory weighting),
-        # non-optimistic minimax for the decision value itself.
-        cdf = self._all_node_cdfs()
+        # Non-optimistic minimax for the decision; the distributional backup
+        # only weights memory, so skip it entirely when no root child carries
+        # memory (e.g. every memoryless search) — it is otherwise a full-tree
+        # leaf quadrature computed for nothing.
+        has_memory = any(ch.memory_counts.sum() > 0 for ch in self.root.children.values())
+        cdf = self._all_node_cdfs() if has_memory else None
         vmemo: dict = {}
-        return max(
-            self.root.children.values(),
-            key=lambda child: (
-                self._memory_adjusted_value(self._minimax_value(child, vmemo),
-                                            cdf[id(child)], child.memory_counts),
-                child.total_strength),
-        )
+
+        def value(child):
+            mean = self._minimax_value(child, vmemo)
+            if cdf is None or child.memory_counts.sum() <= 0:
+                return mean
+            return self._memory_adjusted_value(mean, cdf[id(child)], child.memory_counts)
+
+        return max(self.root.children.values(),
+                   key=lambda child: (value(child), child.total_strength))
 
     def _print_debug_stats(self, step: int, root: DirichletNode, solution_uci: str):
         # 1. Find the Solution Node
