@@ -106,6 +106,8 @@ def main():
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--mem-levels", type=int, nargs="+", default=[0, 1, 3, 10])
+    parser.add_argument("--thresholds", type=float, nargs="+", default=None,
+                        help="override the VPI threshold grid (default: full sweep)")
     parser.add_argument("--max-sims", type=int, default=MAX_SIMS)
     parser.add_argument("--backend", type=str, default=None)
     parser.add_argument("--lc0-path", type=str, default="lc0")
@@ -131,7 +133,8 @@ def main():
         puzzles = puzzles[:args.limit]
 
     mem_levels = args.mem_levels
-    tasks = [(row, VPI_THRESHOLDS, mem_levels, args.repeats, args.max_sims)
+    thresholds = args.thresholds if args.thresholds is not None else VPI_THRESHOLDS
+    tasks = [(row, thresholds, mem_levels, args.repeats, args.max_sims)
              for row in puzzles]
     # The suite is ordered by rating band; shuffle (deterministically) so
     # hard puzzles interleave and the progress line is an honest ETA.
@@ -141,12 +144,12 @@ def main():
     out_path = args.out or os.path.join(RESULTS_DIR, "frontier_results.json")
 
     print(f"{len(puzzles)} puzzles x {len(mem_levels)} mem levels x "
-          f"{len(VPI_THRESHOLDS)} thresholds x {args.repeats} repeats "
-          f"= {len(puzzles) * len(mem_levels) * len(VPI_THRESHOLDS) * args.repeats} searches")
+          f"{len(thresholds)} thresholds x {args.repeats} repeats "
+          f"= {len(puzzles) * len(mem_levels) * len(thresholds) * args.repeats} searches")
 
     def dump(records):
         with open(out_path, "w") as f:
-            json.dump({"config": vars(args), "thresholds": VPI_THRESHOLDS,
+            json.dump({"config": vars(args), "thresholds": thresholds,
                        "records": records}, f)
 
     t0 = time.time()
