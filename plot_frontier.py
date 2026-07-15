@@ -74,7 +74,8 @@ def condition_color(n_mem, mem_levels):
     return BLUE_RAMP[doses.index(n_mem) % len(BLUE_RAMP)]
 
 
-def plot_frontier(agg, mem_levels, thresholds, out_prefix, show_levels=(0, 3)):
+def plot_frontier(agg, mem_levels, thresholds, out_prefix, show_levels=(0, 3),
+                  greedy_acc=None):
     """No-memory traces a real speed-accuracy tradeoff (climb the curve);
     a memory condition sits in the top-left corner and never has to move.
     Two conditions only — the memory doses are nearly coincident, so the
@@ -106,6 +107,15 @@ def plot_frontier(agg, mem_levels, thresholds, out_prefix, show_levels=(0, 3)):
         ax.annotate(label, (xs[0], ys[0]), textcoords="offset points",
                     xytext=(8, -4 if n == 0 else 6), fontsize=10, color=color,
                     fontweight="bold")
+
+    if greedy_acc is not None:
+        ax.axhline(100 * greedy_acc, color=TEXT_SECONDARY, linewidth=1.2,
+                   linestyle=(0, (4, 3)), zorder=1)
+        ax.annotate("evaluator alone (no search)", (0.98, 100 * greedy_acc),
+                    xycoords=("axes fraction", "data"), ha="right",
+                    textcoords="offset points", xytext=(0, 4),
+                    fontsize=9, color=TEXT_SECONDARY)
+        y_min = min(y_min, 100 * greedy_acc)
 
     ax.set_ylim(max(0, y_min - 4), 101.5)
     ax.set_xlabel("Mean search iterations to decision", fontsize=12, color=TEXT_PRIMARY)
@@ -175,6 +185,14 @@ def main():
     with open(args.results) as f:
         data = json.load(f)
 
+    greedy_acc = None
+    try:
+        with open("results/greedy.json") as f:
+            greedy_acc = json.load(f)["accuracy"]
+        print(f"greedy 1-ply reference: {100*greedy_acc:.1f}%")
+    except FileNotFoundError:
+        pass
+
     records = data["records"]
     mem_levels = sorted({r["n_mem"] for r in records})
     thresholds = sorted({r["vpi_threshold"] for r in records})
@@ -190,7 +208,7 @@ def main():
                 print(f"{n:<6} {t:<8} {100*a['accuracy']:<7.1f} {a['sims']:<8.1f} "
                       f"[{a['sims_lo']:.1f}, {a['sims_hi']:.1f}]")
 
-    plot_frontier(agg, mem_levels, thresholds, args.out_prefix)
+    plot_frontier(agg, mem_levels, thresholds, args.out_prefix, greedy_acc=greedy_acc)
     plot_dose_response(agg, mem_levels, args.dose_threshold, args.out_prefix)
 
 
