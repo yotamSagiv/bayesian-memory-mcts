@@ -1,0 +1,142 @@
+# frontier_experiment.py
+"""
+Speed-accuracy frontier: VPI vs VPI + memory.
+
+For each puzzle in the suite, runs Bayesian MCTS (lc0 leaf evaluator,
+Q+VPI selection, VPI-threshold stopping) at a range of VPI thresholds,
+with and without episodic memory of the solution move. Each threshold
+traces one (mean sims-to-decision, accuracy) point per condition; sweeping
+the threshold traces the full frontier.
+
+The only difference between the two arms is the memory: n traces of a
+winning outcome stored at the position reached by the solution's first
+move ('root' injection, as in experiment_runner.py).
+
+Usage:
+    python frontier_experiment.py [--workers 6] [--repeats 3] [--mem-n 10]
+"""
+import argparse
+import csv
+import json
+import multiprocessing as mp
+import os
+import time
+
+import bulletchess
+
+from game_state import ChessGameState
+from lc0_evaluator import Lc0WDLEvaluator
+from mcts import BayesianMCTS
+from memory import EpisodicMemoryStore
+
+SUITE_PATH = "data/puzzle_suite.csv"
+RESULTS_DIR = "results"
+WEIGHTS = "nets/maia-1100.pb.gz"
+
+VPI_THRESHOLDS = [0.1, 0.03, 0.02, 0.01, 0.005, 0.002, 0.001]
+MAX_SIMS = 1000
+
+_EVAL = None  # per-worker evaluator
+
+
+def _init_worker(weights, backend):
+    global _EVAL
+    _EVAL = Lc0WDLEvaluator(weights, backend=backend, seed=os.getpid())
+
+
+def puzzle_position(row):
+    """Lichess convention: FEN is pre-setup; Moves[0] reaches the puzzle."""
+    moves = row["Moves"].split()
+    state = ChessGameState(fen=row["FEN"])
+    state = state.apply_action(bulletchess.Move.from_uci(moves[0]))
+    return state, moves[1], moves[1:]
+
+
+def run_puzzle(args):
+    row, thresholds, mem_levels, repeats, max_sims = args
+    root_state, solution_uci, _ = puzzle_position(row)
+    records = []
+
+    for n_mem in mem_levels:
+        memory = None
+        if n_mem > 0:
+            memory = EpisodicMemoryStore()
+            sol_state = root_state.apply_action(bulletchess.Move.from_uci(solution_uci))
+            memory.add(sol_state, [1.0] * n_mem)
+
+        for thresh in thresholds:
+            for rep in range(repeats):
+                mcts = BayesianMCTS(
+                    memory=memory,
+                    rollout_policy=_EVAL,
+                    enable_solver=True,
+                    use_thompson_sampling=False,
+                )
+                t0 = time.time()
+                move, sims = mcts.search(root_state, max_sims, thresh)
+                elapsed = time.time() - t0
+
+                move_uci = move.uci() if move else "None"
+                records.append({
+                    "puzzle_id": row["PuzzleId"],
+                    "rating": int(row["Rating"]),
+                    "n_mem": n_mem,
+                    "vpi_threshold": thresh,
+                    "repeat": rep,
+                    "success": int(move_uci == solution_uci),
+                    "sims": sims,
+                    "time": round(elapsed, 4),
+                    "move": move_uci,
+                    "proven": int(mcts.root.solved_outcome is not None),
+                })
+
+    return records
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--mem-levels", type=int, nargs="+", default=[0, 1, 3, 10])
+    parser.add_argument("--max-sims", type=int, default=MAX_SIMS)
+    parser.add_argument("--backend", type=str, default=None)
+    parser.add_argument("--limit", type=int, default=0, help="Only run first N puzzles (smoke test)")
+    parser.add_argument("--out", type=str, default=None)
+    args = parser.parse_args()
+
+    with open(SUITE_PATH) as f:
+        puzzles = list(csv.DictReader(f))
+    if args.limit:
+        puzzles = puzzles[:args.limit]
+
+    mem_levels = args.mem_levels
+    tasks = [(row, VPI_THRESHOLDS, mem_levels, args.repeats, args.max_sims)
+             for row in puzzles]
+
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    out_path = args.out or os.path.join(RESULTS_DIR, "frontier_results.json")
+
+    print(f"{len(puzzles)} puzzles x {len(mem_levels)} mem levels x "
+          f"{len(VPI_THRESHOLDS)} thresholds x {args.repeats} repeats "
+          f"= {len(puzzles) * len(mem_levels) * len(VPI_THRESHOLDS) * args.repeats} searches")
+
+    t0 = time.time()
+    all_records = []
+    with mp.Pool(args.workers, initializer=_init_worker,
+                 initargs=(WEIGHTS, args.backend)) as pool:
+        for i, recs in enumerate(pool.imap_unordered(run_puzzle, tasks)):
+            all_records.extend(recs)
+            done = i + 1
+            if done % 5 == 0 or done == len(tasks):
+                elapsed = time.time() - t0
+                print(f"  {done}/{len(tasks)} puzzles | {elapsed:.0f}s elapsed | "
+                      f"{elapsed / done:.1f}s/puzzle", flush=True)
+
+    with open(out_path, "w") as f:
+        json.dump({"config": vars(args), "thresholds": VPI_THRESHOLDS,
+                   "records": all_records}, f)
+    print(f"Wrote {len(all_records)} records to {out_path}")
+
+
+if __name__ == "__main__":
+    main()
