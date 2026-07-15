@@ -18,9 +18,15 @@ module load cudatoolkit/12.8
 module load anaconda3/2023.3
 conda activate "${CONDA_ENV}"
 
-# The lc0 build is CUDA-linked; it needs the CUDA runtime on the library
-# path to start even with a CPU backend (same recipe as CTS lc0 jobs).
+# The lc0 build is CUDA-linked; it needs the CUDA runtime libs on the
+# library path to *load*, even with a CPU backend. CPU nodes may lack
+# /usr/local/cuda, so also point at the conda env's bundled NVIDIA libs
+# (pip nvidia-*-cu12 packages) and the env lib dir.
 export LD_LIBRARY_PATH=/usr/local/cuda-12.8/lib64:${LD_LIBRARY_PATH:-}
+for d in "${CONDA_PREFIX}"/lib/python*/site-packages/nvidia/*/lib; do
+    [ -d "$d" ] && export LD_LIBRARY_PATH="$d:${LD_LIBRARY_PATH}"
+done
+export LD_LIBRARY_PATH="${CONDA_PREFIX}/lib:${LD_LIBRARY_PATH}"
 
 cd "${PROJECT_DIR}"
 mkdir -p logs results
