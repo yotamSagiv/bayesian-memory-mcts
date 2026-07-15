@@ -36,6 +36,7 @@ class Lc0WDLEvaluator:
 
         self._cache: dict = {}
         self._proc: Optional[subprocess.Popen] = None
+        self._restarts = 0
         self._start_engine()
 
     # --- Engine management ---
@@ -86,15 +87,39 @@ class Lc0WDLEvaluator:
 
     # --- Evaluation ---
 
+    def _query(self, fen: str):
+        self._send(f"position fen {fen}")
+        self._send("go nodes 1")
+        return self._read_until("bestmove")
+
     def wdl(self, fen: str) -> Tuple[float, float, float]:
-        """(P(win), P(draw), P(loss)) for the side to move in ``fen``."""
+        """(P(win), P(draw), P(loss)) for the side to move in ``fen``.
+
+        Retries with a fresh engine on failure: long-lived lc0 processes
+        occasionally wedge or die mid-search (known behaviour of this
+        build; the CTS provider restarts its engines for the same reason).
+        """
         key = " ".join(fen.split(" ")[:4])
         if key in self._cache:
             return self._cache[key]
 
-        self._send(f"position fen {fen}")
-        self._send("go nodes 1")
-        lines = self._read_until("bestmove")
+        last_err = None
+        for _attempt in range(3):
+            try:
+                lines = self._query(fen)
+                break
+            except (RuntimeError, TimeoutError, BrokenPipeError, OSError) as e:
+                last_err = e
+                self._restarts += 1
+                try:
+                    self._proc.kill()
+                    self._proc.stdin.close()
+                    self._proc.stdout.close()
+                except Exception:
+                    pass
+                self._start_engine()
+        else:
+            raise RuntimeError(f"lc0 failed 3 times on FEN {fen}") from last_err
 
         probs = None
         for line in lines:
@@ -123,4 +148,4 @@ class Lc0WDLEvaluator:
         return -outcome
 
     def cache_stats(self) -> dict:
-        return {"cached_positions": len(self._cache)}
+        return {"cached_positions": len(self._cache), "engine_restarts": self._restarts}
