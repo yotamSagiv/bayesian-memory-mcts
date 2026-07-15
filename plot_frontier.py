@@ -27,14 +27,15 @@ TEXT_SECONDARY = "#52514e"
 
 
 def aggregate(records):
-    """-> {(n_mem, threshold): dict with mean compute/accuracy + bootstrap CIs}
+    """-> {(n_mem, threshold): dict with mean sims/accuracy + bootstrap CIs}
 
-    Compute = engine evaluations per decision ("evals"; falls back to sims
-    for result files predating expansion evals)."""
-    by_cond = defaultdict(lambda: defaultdict(list))  # (n, t) -> puzzle -> [(succ, evals)]
+    Compute axis = search iterations (deliberation steps, the RT proxy).
+    Engine evaluations are recorded in the results but scale with branching
+    factor, which varies across puzzles independently of memory."""
+    by_cond = defaultdict(lambda: defaultdict(list))  # (n, t) -> puzzle -> [(succ, sims)]
     for r in records:
         by_cond[(r["n_mem"], r["vpi_threshold"])][r["puzzle_id"]].append(
-            (r["success"], r.get("evals", r["sims"])))
+            (r["success"], r["sims"]))
 
     rng = np.random.default_rng(0)
     out = {}
@@ -94,7 +95,7 @@ def plot_frontier(agg, mem_levels, thresholds, out_prefix):
             ax.plot([x, x], [100 * a["acc_lo"], 100 * a["acc_hi"]],
                     color=color, alpha=0.35, linewidth=1.2, zorder=2)
 
-    ax.set_xlabel("Mean engine evaluations to decision", fontsize=12, color=TEXT_PRIMARY)
+    ax.set_xlabel("Mean search iterations to decision", fontsize=12, color=TEXT_PRIMARY)
     ax.set_ylabel("Puzzle accuracy (%)", fontsize=12, color=TEXT_PRIMARY)
     ax.set_title("Memory shifts the speed–accuracy frontier",
                  fontsize=13, color=TEXT_PRIMARY, fontweight="bold", loc="left")
@@ -121,7 +122,7 @@ def plot_dose_response(agg, mem_levels, dose_threshold, out_prefix):
         ax.plot([n, n], [c["sims_lo"], c["sims_hi"]],
                 color=BLUE_RAMP[-1], alpha=0.35, linewidth=1.2)
     ax.set_xlabel("Memory traces (n)", fontsize=12, color=TEXT_PRIMARY)
-    ax.set_ylabel("Mean engine evaluations", fontsize=12, color=TEXT_PRIMARY)
+    ax.set_ylabel("Mean search iterations", fontsize=12, color=TEXT_PRIMARY)
     ax.set_title("Experience → faster decisions", fontsize=12,
                  color=TEXT_PRIMARY, fontweight="bold", loc="left")
 
