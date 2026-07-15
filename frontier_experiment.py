@@ -42,11 +42,11 @@ MAX_SIMS = 300
 _EVAL = None  # per-worker evaluator
 
 
-def _init_worker(weights, backend, lc0_path, n_engines, cache_root):
+def _init_worker(weights, backend, lc0_path, n_engines, cache_root, backend_opts):
     global _EVAL
     _EVAL = Lc0WDLEvaluator(weights, lc0_path=lc0_path, backend=backend,
                             seed=os.getpid(), n_engines=n_engines,
-                            cache_root=cache_root)
+                            cache_root=cache_root, backend_opts=backend_opts)
 
 
 def puzzle_position(row):
@@ -114,6 +114,8 @@ def main():
                         help="lc0 processes per worker (double-buffered expansion evals)")
     parser.add_argument("--cache-root", type=str, default="cache",
                         help="persistent WDL cache dir ('' disables)")
+    parser.add_argument("--backend-opts", type=str, default="",
+                        help="lc0 --backend-opts, e.g. max_batch=8 on CUDA")
     parser.add_argument("--limit", type=int, default=0, help="Only run first N puzzles (smoke test)")
     parser.add_argument("--out", type=str, default=None)
     args = parser.parse_args()
@@ -146,7 +148,8 @@ def main():
     all_records = []
     with mp.Pool(args.workers, initializer=_init_worker,
                  initargs=(args.weights, args.backend, args.lc0_path,
-                           args.engines, args.cache_root or None)) as pool:
+                           args.engines, args.cache_root or None,
+                           args.backend_opts or None)) as pool:
         for i, recs in enumerate(pool.imap_unordered(run_puzzle, tasks)):
             all_records.extend(recs)
             done = i + 1

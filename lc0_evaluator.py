@@ -93,7 +93,8 @@ class Lc0WDLEvaluator:
 
     def __init__(self, weights_path: str, lc0_path: str = "lc0",
                  backend: Optional[str] = None, seed: Optional[int] = None,
-                 n_engines: int = 2, cache_root: Optional[str] = None):
+                 n_engines: int = 2, cache_root: Optional[str] = None,
+                 backend_opts: Optional[str] = None):
         """
         Args:
             cache_root: if set, WDL results persist across runs as
@@ -101,10 +102,15 @@ class Lc0WDLEvaluator:
                 (one file per process, append-only; values are deterministic
                 per net, so merging files is always safe). Load happens here;
                 call ``dump_cache()`` periodically to append new entries.
+            backend_opts: lc0 --backend-opts string. On CUDA backends,
+                ``max_batch=8`` shrinks per-process GPU buffers (default
+                sizing assumes batch 1024) so many engine processes fit on
+                one card; we only ever evaluate batch 1.
         """
         self.weights_path = weights_path
         self.lc0_path = lc0_path
         self.backend = backend
+        self.backend_opts = backend_opts
         self.rng = np.random.default_rng(seed)
 
         self._cache: dict = {}
@@ -124,6 +130,8 @@ class Lc0WDLEvaluator:
         self._cmd = [self.lc0_path, f"--weights={self.weights_path}", "--threads=1"]
         if self.backend:
             self._cmd.append(f"--backend={self.backend}")
+        if self.backend_opts:
+            self._cmd.append(f"--backend-opts={self.backend_opts}")
 
         self._engines = [_UciEngine(self._cmd) for _ in range(max(1, n_engines))]
 
