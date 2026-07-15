@@ -5,3 +5,4 @@ __pycache__/
 debug_graph_viz/
 nets/
 data/
+cache/

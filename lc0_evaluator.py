@@ -1,4 +1,6 @@
 # lc0_evaluator.py
+import glob
+import os
 import subprocess
 import time
 import numpy as np
@@ -91,15 +93,32 @@ class Lc0WDLEvaluator:
 
     def __init__(self, weights_path: str, lc0_path: str = "lc0",
                  backend: Optional[str] = None, seed: Optional[int] = None,
-                 n_engines: int = 2):
+                 n_engines: int = 2, cache_root: Optional[str] = None):
+        """
+        Args:
+            cache_root: if set, WDL results persist across runs as
+                tab-separated text under ``cache_root/<weights-basename>/``
+                (one file per process, append-only; values are deterministic
+                per net, so merging files is always safe). Load happens here;
+                call ``dump_cache()`` periodically to append new entries.
+        """
         self.weights_path = weights_path
         self.lc0_path = lc0_path
         self.backend = backend
         self.rng = np.random.default_rng(seed)
 
         self._cache: dict = {}
+        self._dirty: list = []  # keys added since the last dump
         self._restarts = 0
-        self.queries = 0  # every WDL lookup, cache hits included
+        self.queries = 0       # every WDL lookup, cache hits included
+        self.engine_calls = 0  # actual lc0 evaluations (cache misses)
+
+        self._cache_dir = None
+        if cache_root:
+            self._cache_dir = os.path.join(
+                cache_root, os.path.basename(weights_path))
+            os.makedirs(self._cache_dir, exist_ok=True)
+            self._load_cache()
 
         # --threads=1: the second search thread is pure overhead at nodes=1
         self._cmd = [self.lc0_path, f"--weights={self.weights_path}", "--threads=1"]
@@ -107,6 +126,37 @@ class Lc0WDLEvaluator:
             self._cmd.append(f"--backend={self.backend}")
 
         self._engines = [_UciEngine(self._cmd) for _ in range(max(1, n_engines))]
+
+    # --- Persistent cache ---
+
+    def _load_cache(self):
+        for path in glob.glob(os.path.join(self._cache_dir, "*.tsv")):
+            with open(path) as f:
+                for line in f:
+                    parts = line.rstrip("\n").split("\t")
+                    if len(parts) != 4:  # tolerate a torn final line
+                        continue
+                    try:
+                        self._cache[parts[0]] = (
+                            float(parts[1]), float(parts[2]), float(parts[3]))
+                    except ValueError:
+                        continue
+
+    def dump_cache(self):
+        """Append entries added since the last dump to this process's file."""
+        if self._cache_dir is None or not self._dirty:
+            return
+        path = os.path.join(self._cache_dir, f"wdl_{os.getpid()}.tsv")
+        with open(path, "a") as f:
+            for key in self._dirty:
+                w, d, l = self._cache[key]
+                f.write(f"{key}\t{w}\t{d}\t{l}\n")
+        self._dirty = []
+
+    def _cache_put(self, key: str, probs: Tuple[float, float, float]):
+        self._cache[key] = probs
+        self._dirty.append(key)
+        self.engine_calls += 1
 
     def _respawn(self, idx: int):
         self._restarts += 1
@@ -162,7 +212,7 @@ class Lc0WDLEvaluator:
             raise RuntimeError(f"lc0 failed 3 times on FEN {fen}") from last_err
 
         probs = self._parse_wdl(lines, fen)
-        self._cache[key] = probs
+        self._cache_put(key, probs)
         return probs
 
     def wdl(self, fen: str) -> Tuple[float, float, float]:
@@ -190,7 +240,7 @@ class Lc0WDLEvaluator:
                     eng.submit(fen)
                 for eng, (key, fen) in zip(self._engines, chunk):
                     lines = eng.read_until("bestmove")
-                    self._cache[key] = self._parse_wdl(lines, fen)
+                    self._cache_put(key, self._parse_wdl(lines, fen))
         except (RuntimeError, TimeoutError, BrokenPipeError, OSError):
             # A wedged engine desynchronizes the whole pool: respawn all,
             # finish the batch one-by-one (which has its own retry loop).
@@ -234,4 +284,7 @@ class Lc0WDLEvaluator:
         return -outcome
 
     def cache_stats(self) -> dict:
-        return {"cached_positions": len(self._cache), "engine_restarts": self._restarts}
+        return {"cached_positions": len(self._cache),
+                "engine_restarts": self._restarts,
+                "queries": self.queries,
+                "engine_calls": self.engine_calls}

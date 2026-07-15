@@ -41,10 +41,11 @@ MAX_SIMS = 300
 _EVAL = None  # per-worker evaluator
 
 
-def _init_worker(weights, backend, lc0_path, n_engines):
+def _init_worker(weights, backend, lc0_path, n_engines, cache_root):
     global _EVAL
     _EVAL = Lc0WDLEvaluator(weights, lc0_path=lc0_path, backend=backend,
-                            seed=os.getpid(), n_engines=n_engines)
+                            seed=os.getpid(), n_engines=n_engines,
+                            cache_root=cache_root)
 
 
 def puzzle_position(row):
@@ -95,6 +96,7 @@ def run_puzzle(args):
                     "proven": int(mcts.root.solved_outcome is not None),
                 })
 
+    _EVAL.dump_cache()  # persist this puzzle's new WDL entries
     return records
 
 
@@ -109,6 +111,8 @@ def main():
     parser.add_argument("--weights", type=str, default=WEIGHTS)
     parser.add_argument("--engines", type=int, default=2,
                         help="lc0 processes per worker (double-buffered expansion evals)")
+    parser.add_argument("--cache-root", type=str, default="cache",
+                        help="persistent WDL cache dir ('' disables)")
     parser.add_argument("--limit", type=int, default=0, help="Only run first N puzzles (smoke test)")
     parser.add_argument("--out", type=str, default=None)
     args = parser.parse_args()
@@ -137,7 +141,8 @@ def main():
     t0 = time.time()
     all_records = []
     with mp.Pool(args.workers, initializer=_init_worker,
-                 initargs=(args.weights, args.backend, args.lc0_path, args.engines)) as pool:
+                 initargs=(args.weights, args.backend, args.lc0_path,
+                           args.engines, args.cache_root or None)) as pool:
         for i, recs in enumerate(pool.imap_unordered(run_puzzle, tasks)):
             all_records.extend(recs)
             done = i + 1
