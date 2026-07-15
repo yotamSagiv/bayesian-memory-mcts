@@ -2,8 +2,8 @@
 #SBATCH --job-name=bmm-frontier
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=8G
+#SBATCH --cpus-per-task=32
+#SBATCH --mem=16G
 #SBATCH --gres=gpu:1
 #SBATCH --time=00:59:00
 #SBATCH --output=logs/%x-%j.out

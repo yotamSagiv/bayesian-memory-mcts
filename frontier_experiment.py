@@ -34,7 +34,9 @@ RESULTS_DIR = "results"
 WEIGHTS = "nets/maia-1800.pb.gz"
 
 VPI_THRESHOLDS = [0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001]
-MAX_SIMS = 1000
+# With engine evals at expansion, each iteration costs ~branching-factor
+# engine calls, so 300 iterations is already ~9k evaluations of search.
+MAX_SIMS = 300
 
 _EVAL = None  # per-worker evaluator
 
@@ -125,6 +127,11 @@ def main():
           f"{len(VPI_THRESHOLDS)} thresholds x {args.repeats} repeats "
           f"= {len(puzzles) * len(mem_levels) * len(VPI_THRESHOLDS) * args.repeats} searches")
 
+    def dump(records):
+        with open(out_path, "w") as f:
+            json.dump({"config": vars(args), "thresholds": VPI_THRESHOLDS,
+                       "records": records}, f)
+
     t0 = time.time()
     all_records = []
     with mp.Pool(args.workers, initializer=_init_worker,
@@ -136,10 +143,9 @@ def main():
                 elapsed = time.time() - t0
                 print(f"  {done}/{len(tasks)} puzzles | {elapsed:.0f}s elapsed | "
                       f"{elapsed / done:.1f}s/puzzle", flush=True)
+                dump(all_records)  # checkpoint: a timeout loses nothing
 
-    with open(out_path, "w") as f:
-        json.dump({"config": vars(args), "thresholds": VPI_THRESHOLDS,
-                   "records": all_records}, f)
+    dump(all_records)
     print(f"Wrote {len(all_records)} records to {out_path}")
 
 
