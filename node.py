@@ -66,13 +66,19 @@ class DirichletNode:
         var_q = var_w + var_l - 2 * cov_wl
         return math.sqrt(max(0, var_q))
 
-    def update(self, reward: float):
+    def update(self, reward):
         """
-        Updates counts based on discrete outcome.
-        Strictly accepts 1.0 (Win), 0.0 (Draw), -1.0 (Loss).
-        Raises ValueError otherwise.
+        Updates counts with one unit of evidence.
+
+        Accepts either a (w, d, l) triple — soft evidence, e.g. an engine's
+        WDL reading, added directly to the counts — or a discrete outcome
+        1.0 (Win), 0.0 (Draw), -1.0 (Loss). Raises ValueError otherwise.
         """
-        if reward == 1.0:
+        if isinstance(reward, tuple):
+            self.counts[0] += reward[0]
+            self.counts[1] += reward[1]
+            self.counts[2] += reward[2]
+        elif reward == 1.0:
             self.counts[0] += 1.0
         elif reward == 0.0:
             self.counts[1] += 1.0

@@ -101,7 +101,7 @@ def run_puzzle(args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=6)
-    parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--mem-levels", type=int, nargs="+", default=[0, 1, 3, 10])
     parser.add_argument("--max-sims", type=int, default=MAX_SIMS)
     parser.add_argument("--backend", type=str, default=None)

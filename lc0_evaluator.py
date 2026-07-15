@@ -63,19 +63,22 @@ class _UciEngine:
 
 class Lc0WDLEvaluator:
     """
-    Leaf evaluator backed by the lc0 value head, usable as an MCTS
-    ``rollout_policy`` (callable: state -> reward).
+    Leaf evaluator backed by the lc0 value head, used as the MCTS
+    ``rollout_policy``.
 
-    Instead of a random rollout, the leaf position is evaluated once by
-    lc0 (``go nodes 1``), which yields a WDL distribution (win/draw/loss
-    probabilities from the side-to-move's perspective). A discrete outcome
-    is then *sampled* from that distribution, preserving the Bayesian
-    semantics of the search: one simulation = one multinomial observation,
-    so the Dirichlet updates, VPI, and the stopping rule are untouched.
+    Each position is evaluated once by lc0 (``go nodes 1``), yielding a WDL
+    distribution (win/draw/loss probabilities from the side-to-move's
+    perspective). The search consumes it as *soft evidence*: ``parent_wdl``
+    triples are added directly to a node's Dirichlet counts (one unit of
+    mass per evaluation), both at expansion and in backups. This is the
+    Rao-Blackwellized form of sampling an outcome — identical expected
+    counts and identical uncertainty dynamics, with no multinomial noise,
+    so the search is deterministic given the evaluator.
 
-    The returned reward follows the rollout_policy convention: it is from
-    the perspective of the player who just moved INTO ``state`` (i.e., the
-    parent), so the side-to-move WDL sample is negated.
+    ``parent_wdl`` orients the triple to the player who just moved INTO the
+    state (the perspective of the node's counts). ``__call__`` retains the
+    generic scalar-rollout interface (a *sampled* outcome) for callers
+    without soft-evidence support.
 
     WDL queries are cached by position (piece placement / turn / castling /
     en passant). Batched lookups (``wdl_many``, used at node expansion) are

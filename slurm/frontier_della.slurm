@@ -36,7 +36,7 @@ fi
 
 python frontier_experiment.py \
     --workers "${SLURM_CPUS_PER_TASK}" \
-    --repeats 3 \
+    --repeats 1 \
     --lc0-path "${LC0_PATH:-lc0}" \
     ${BACKEND_ARG} \
     --out results/frontier_full.json \

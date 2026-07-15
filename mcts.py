@@ -213,7 +213,9 @@ class BayesianMCTS:
         # If the rollout policy is an engine evaluator, every child gets one
         # soft observation (its WDL from the parent's perspective) at birth,
         # so no node in the tree ever carries prior-only phantom value.
-        evaluate = getattr(self.rollout_policy, "parent_wdl", None)
+        # Non-terminal children are evaluated in one batched engine exchange.
+        evaluate_many = getattr(self.rollout_policy, "parent_wdl_many", None)
+        pending = []
 
         for action in actions:
             child = DirichletNode(node, action, self.prior)
@@ -242,13 +244,18 @@ class BayesianMCTS:
                     # Pass the Q-value directly
                     self._propagate_solve_status(child, reward)
 
-            elif evaluate is not None:
-                w, d, l = evaluate(next_state)
+            elif evaluate_many is not None:
+                pending.append((child, next_state))
+
+            node.children[action] = child
+
+        if pending:
+            wdls = evaluate_many([s for _, s in pending])
+            for (child, _), (w, d, l) in zip(pending, wdls):
                 child.counts[0] += w
                 child.counts[1] += d
                 child.counts[2] += l
 
-            node.children[action] = child
         node.is_expanded = True
 
     def _propagate_solve_status(self, node: DirichletNode, outcome: float):
@@ -301,7 +308,7 @@ class BayesianMCTS:
     def _simulate(self, state: AbstractGameState) -> float:
         return self.rollout_policy(state)
 
-    def _backpropagate(self, node: DirichletNode, reward: float):
+    def _backpropagate(self, node: DirichletNode, reward):
         curr = node
         val = reward
         while curr:
@@ -311,7 +318,9 @@ class BayesianMCTS:
             else:
                 curr.update(val)
             curr = curr.parent
-            val = -val
+            # Perspective flip per ply: negate a discrete outcome,
+            # reverse a (w, d, l) triple.
+            val = val[::-1] if isinstance(val, tuple) else -val
 
     def _consolidate_minimax(self, node: DirichletNode) -> float:
         if node.solved_outcome is not None:
@@ -400,6 +409,7 @@ class BayesianMCTS:
 
         sims = 0
         termination_reason = "MAX_SIMULATIONS"
+        evaluate = getattr(self.rollout_policy, "parent_wdl", None)
 
         for _ in range(max_simulations):
             if debug_interval > 0 and sims % debug_interval == 0:
@@ -440,7 +450,14 @@ class BayesianMCTS:
             if not state.is_terminal():
                 self._expand(node, state)
 
-            r = self._simulate(state)
+            # With an engine evaluator, backpropagate the leaf's WDL as soft
+            # evidence (deterministic; the Rao-Blackwellized form of sampling
+            # an outcome — same expected counts, no multinomial noise).
+            # Otherwise fall back to the rollout's sampled outcome.
+            if evaluate is not None:
+                r = evaluate(state)
+            else:
+                r = self._simulate(state)
             self._backpropagate(node, r)
             sims += 1
 
