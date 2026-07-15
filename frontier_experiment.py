@@ -39,9 +39,10 @@ MAX_SIMS = 1000
 _EVAL = None  # per-worker evaluator
 
 
-def _init_worker(weights, backend):
+def _init_worker(weights, backend, lc0_path):
     global _EVAL
-    _EVAL = Lc0WDLEvaluator(weights, backend=backend, seed=os.getpid())
+    _EVAL = Lc0WDLEvaluator(weights, lc0_path=lc0_path, backend=backend,
+                            seed=os.getpid())
 
 
 def puzzle_position(row):
@@ -100,6 +101,8 @@ def main():
     parser.add_argument("--mem-levels", type=int, nargs="+", default=[0, 1, 3, 10])
     parser.add_argument("--max-sims", type=int, default=MAX_SIMS)
     parser.add_argument("--backend", type=str, default=None)
+    parser.add_argument("--lc0-path", type=str, default="lc0")
+    parser.add_argument("--weights", type=str, default=WEIGHTS)
     parser.add_argument("--limit", type=int, default=0, help="Only run first N puzzles (smoke test)")
     parser.add_argument("--out", type=str, default=None)
     args = parser.parse_args()
@@ -123,7 +126,7 @@ def main():
     t0 = time.time()
     all_records = []
     with mp.Pool(args.workers, initializer=_init_worker,
-                 initargs=(WEIGHTS, args.backend)) as pool:
+                 initargs=(args.weights, args.backend, args.lc0_path)) as pool:
         for i, recs in enumerate(pool.imap_unordered(run_puzzle, tasks)):
             all_records.extend(recs)
             done = i + 1
