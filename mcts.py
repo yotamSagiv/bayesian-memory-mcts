@@ -322,26 +322,51 @@ class BayesianMCTS:
             # reverse a (w, d, l) triple.
             val = val[::-1] if isinstance(val, tuple) else -val
 
-    def _consolidate_minimax(self, node: DirichletNode) -> float:
+    @staticmethod
+    def _counts_value(counts) -> float:
+        """E[P(win) - P(loss)] of a count vector, from the mover's perspective."""
+        s = counts.sum()
+        if s <= 0:
+            return 0.0
+        return float((counts[0] - counts[2]) / s)
+
+    def _backup_counts(self, node: DirichletNode, memo: dict):
+        """Minimax backup in count space, re-applying each node's memory prior.
+
+        VPI-guided search under-propagates deep values (it stops visiting a
+        line once locally confident), so we minimax the subtree at the end.
+        But instead of a bare -max over children — which discards a node's
+        own evidence and thus its memory — we work in counts: a node's
+        backed-up counts are the (perspective-flipped) backed-up counts of
+        the opponent's best reply PLUS this node's memory prior. The value is
+        the posterior mean. Memory's weight is then n_mem / (n_mem + strength
+        of the searched line) automatically — no mixing constant to choose.
+        """
+        if id(node) in memo:
+            return memo[id(node)]
+
         if node.solved_outcome is not None:
-            node.consolidated_value = node.solved_outcome
-            return node.consolidated_value
+            c = np.zeros(3, dtype=np.float32)
+            c[{1.0: 0, 0.0: 1, -1.0: 2}[node.solved_outcome]] = 1000.0
+        elif not node.is_expanded or not node.children:
+            c = node.counts  # leaf: its own posterior (prior + memory + eval)
+        else:
+            # The opponent moves next and picks the reply best for them.
+            best = max(node.children.values(),
+                       key=lambda ch: self._counts_value(self._backup_counts(ch, memo)))
+            bc = self._backup_counts(best, memo)
+            # Flip win<->loss for perspective, then re-apply this node's memory.
+            c = np.array([bc[2], bc[1], bc[0]], dtype=np.float32) + node.memory_counts
 
-        if not node.is_expanded or not node.children:
-            node.consolidated_value = node.mu
-            return node.consolidated_value
-
-        best_child_value = max(self._consolidate_minimax(child) for child in node.children.values())
-        node.consolidated_value = -best_child_value
-        return node.consolidated_value
+        memo[id(node)] = c
+        return c
 
     def _best_root_child(self) -> DirichletNode:
-        for child in self.root.children.values():
-            self._consolidate_minimax(child)
-
+        memo = {}
         return max(
             self.root.children.values(),
-            key=lambda child: (child.consolidated_value, child.total_strength)
+            key=lambda child: (self._counts_value(self._backup_counts(child, memo)),
+                               child.total_strength),
         )
 
     def _print_debug_stats(self, step: int, root: DirichletNode, solution_uci: str):

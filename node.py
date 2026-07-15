@@ -22,7 +22,12 @@ class DirichletNode:
 
         # Store counts as float32 for efficiency
         self.counts = np.array(prior_counts, dtype=np.float32)
-        self.consolidated_value: Optional[float] = None
+
+        # The memory contribution to this node, tracked separately from
+        # `counts`. Memory lives in `counts` (so it guides the VPI search),
+        # but the minimax backup re-applies it as a prior on top of the
+        # backed-up subtree value, so search cannot erase it.
+        self.memory_counts = np.zeros(3, dtype=np.float32)
 
     def force_certainty(self, outcome: float):
         """
@@ -88,6 +93,13 @@ class DirichletNode:
             raise ValueError(f"Invalid reward: {reward}. Must be 1.0, 0.0, or -1.0")
 
     def integrate_memory_samples(self, samples: List[float]):
-        """Ingests historical outcomes."""
+        """Ingests historical outcomes into both the working counts (for the
+        VPI search) and the separate memory tally (for the backup prior)."""
         for outcome in samples:
             self.update(outcome)
+            if outcome == 1.0:
+                self.memory_counts[0] += 1.0
+            elif outcome == 0.0:
+                self.memory_counts[1] += 1.0
+            elif outcome == -1.0:
+                self.memory_counts[2] += 1.0

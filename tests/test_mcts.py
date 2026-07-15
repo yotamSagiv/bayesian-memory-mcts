@@ -144,20 +144,10 @@ class TestBayesianMCTS(unittest.TestCase):
         selected = self.mcts._select(root)
         self.assertIn(selected, [child_a, child_b])
 
-    def test_minimax_consolidation_uses_opponent_best_reply(self):
-        parent_action = DirichletNode(None, "parent_action", [1.0, 0.1, 0.1])
-        opponent_reply = DirichletNode(parent_action, "opponent_reply", [1.0, 0.1, 0.1])
-        opponent_reply.force_certainty(-1.0)
-
-        parent_action.children["opponent_reply"] = opponent_reply
-        parent_action.is_expanded = True
-
-        value = self.mcts._consolidate_minimax(parent_action)
-
-        self.assertEqual(value, 1.0)
-        self.assertEqual(parent_action.consolidated_value, 1.0)
-
-    def test_final_choice_uses_consolidated_value_not_direct_mean(self):
+    def test_minimax_backup_propagates_deep_win_over_tempting_leaf(self):
+        # A move whose only reply is a proven loss for the opponent is a
+        # proven win, and must be chosen over a shallow high-mu leaf — this
+        # is the deep-value propagation the backup exists for.
         root = DirichletNode(None, None, self.mcts.prior)
         root.is_expanded = True
 
@@ -173,14 +163,36 @@ class TestBayesianMCTS(unittest.TestCase):
         root.children["tempting_leaf"] = tempting_leaf
         self.mcts.root = root
 
-        direct_best = max(root.children.values(), key=lambda child: child.mu)
-        consolidated_best = self.mcts._best_root_child()
+        # forced_win's own counts say mu < 0; only the backup surfaces the win.
+        self.assertLess(forced_win.mu, 0.0)
+        self.assertEqual(self.mcts._best_root_child().action, "forced_win")
 
-        self.assertEqual(direct_best.action, "tempting_leaf")
-        self.assertEqual(consolidated_best.action, "forced_win")
-        self.assertEqual(forced_win.consolidated_value, 1.0)
+    def test_backup_reapplies_memory_prior(self):
+        # The remembered move's searched line looks mildly bad (its reply is
+        # good for the opponent), so a bare minimax would reject it. Memory
+        # re-applied in the backup keeps it the chosen move.
+        root = DirichletNode(None, None, self.mcts.prior)
+        root.is_expanded = True
 
-    def test_search_returns_consolidated_root_choice(self):
+        remembered = DirichletNode(root, "remembered", [1.0, 0.1, 0.1])
+        remembered.is_expanded = True
+        remembered.memory_counts = np.array([50.0, 0.0, 0.0], dtype=np.float32)
+        reply = DirichletNode(remembered, "reply", [5.0, 0.1, 0.1])  # opponent ahead in search
+        remembered.children["reply"] = reply
+
+        alt = DirichletNode(root, "alt", [1.0, 0.1, 0.5])  # mildly positive leaf
+        root.children["remembered"] = remembered
+        root.children["alt"] = alt
+        self.mcts.root = root
+
+        # Sanity: strip the memory and the bare minimax rejects "remembered".
+        remembered.memory_counts = np.zeros(3, dtype=np.float32)
+        self.assertEqual(self.mcts._best_root_child().action, "alt")
+        # Restore memory -> "remembered" wins again.
+        remembered.memory_counts = np.array([50.0, 0.0, 0.0], dtype=np.float32)
+        self.assertEqual(self.mcts._best_root_child().action, "remembered")
+
+    def test_search_returns_backed_up_root_choice(self):
         root = DirichletNode(None, None, self.mcts.prior)
         root.is_expanded = True
 
