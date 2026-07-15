@@ -124,11 +124,16 @@ def main():
     parser.add_argument("--backend-opts", type=str, default="",
                         help="lc0 --backend-opts, e.g. max_batch=8 on CUDA")
     parser.add_argument("--limit", type=int, default=0, help="Only run first N puzzles (smoke test)")
+    parser.add_argument("--puzzle-ids", type=str, nargs="+", default=None,
+                        help="run only these PuzzleIds (e.g. a specific hard subset)")
     parser.add_argument("--out", type=str, default=None)
     args = parser.parse_args()
 
     with open(SUITE_PATH) as f:
         puzzles = list(csv.DictReader(f))
+    if args.puzzle_ids:
+        wanted = set(args.puzzle_ids)
+        puzzles = [p for p in puzzles if p["PuzzleId"] in wanted]
     if args.limit:
         puzzles = puzzles[:args.limit]
 
