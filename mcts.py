@@ -333,22 +333,45 @@ class BayesianMCTS:
             # reverse a (w, d, l) triple.
             val = val[::-1] if isinstance(val, tuple) else -val
 
-    def _memory_adjusted_value(self, cdf: np.ndarray, memory_counts: np.ndarray) -> float:
-        """Decision value of a node, combining its searched value distribution
-        with a memory prior as accumulated evidence.
+    def _minimax_value(self, node: DirichletNode, memo: dict) -> float:
+        """Non-optimistic hard-minimax value (argmax over children by mean),
+        in the moved-into-node perspective. This is the DECISION value.
+
+        Unlike the mean of the max-of-distributions, it carries no Jensen
+        (E[max] >= max E) optimism — that inflation, worst at chess's high
+        branching and compounding with depth, is what degraded decisions when
+        the histogram mean was used to choose. The distribution is still used,
+        but only for its spread (below), to weight memory.
+        """
+        if id(node) in memo:
+            return memo[id(node)]
+        if node.solved_outcome is not None:
+            v = float(node.solved_outcome)
+        elif not node.is_expanded or not node.children:
+            v = float(node.mu)
+        else:
+            v = -max(self._minimax_value(c, memo) for c in node.children.values())
+        memo[id(node)] = v
+        return v
+
+    def _memory_adjusted_value(self, mean: float, cdf: np.ndarray,
+                               memory_counts: np.ndarray) -> float:
+        """Combine the non-optimistic searched value ``mean`` with a memory
+        prior as accumulated evidence.
 
         Memory and search are independent evidence about the same value Q, so
         the posterior mean is their precision-weighted average — NOT a product
         of their marginals (which cancels when a sharp memory and a sharp
-        searched belief disagree). The searched belief contributes its mean
-        weighted by an effective sample size read off its spread (a settled
-        line has high N and resists memory; a thin one yields to it); memory
-        contributes ``n_mem`` observations at the remembered outcome.
+        searched belief disagree). The searched belief's effective sample size
+        is read off the distributional backup's spread (which grows with how
+        much search settled the line, so a settled line resists memory and a
+        thin one yields to it); memory contributes ``n_mem`` observations at
+        the remembered outcome.
         """
-        mean, var = hist_moments(cdf, self._atoms)
         n_mem = float(memory_counts.sum())
         if n_mem <= 0.0:
             return mean
+        _, var = hist_moments(cdf, self._atoms)
         n_search = effective_count(mean, var)
         mem_mean = float((memory_counts[0] - memory_counts[2]) / n_mem)
         return (n_search * mean + n_mem * mem_mean) / (n_search + n_mem)
@@ -405,11 +428,16 @@ class BayesianMCTS:
         return cdf
 
     def _best_root_child(self) -> DirichletNode:
+        # Distributional backup for each node's value spread (memory weighting),
+        # non-optimistic minimax for the decision value itself.
         cdf = self._all_node_cdfs()
+        vmemo: dict = {}
         return max(
             self.root.children.values(),
-            key=lambda child: (self._memory_adjusted_value(cdf[id(child)], child.memory_counts),
-                               child.total_strength),
+            key=lambda child: (
+                self._memory_adjusted_value(self._minimax_value(child, vmemo),
+                                            cdf[id(child)], child.memory_counts),
+                child.total_strength),
         )
 
     def _print_debug_stats(self, step: int, root: DirichletNode, solution_uci: str):

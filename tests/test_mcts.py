@@ -206,14 +206,16 @@ class TestBayesianMCTS(unittest.TestCase):
             # Reply is strongly winning for the opponent AND heavily searched.
             reply = DirichletNode(remembered, "reply", [50.0, 0.1, 0.1])
             remembered.children["reply"] = reply
-            alt = DirichletNode(root, "alt", [1.0, 0.1, 0.3])
+            alt = DirichletNode(root, "alt", [1.0, 0.1, 0.55])  # mildly positive (mu ~ 0.27)
             root.children["remembered"] = remembered
             root.children["alt"] = alt
             mcts.root = root
             return mcts
 
-        self.assertEqual(build(1)._best_root_child().action, "alt")        # weak memory yields
-        self.assertEqual(build(200)._best_root_child().action, "remembered")  # strong memory wins
+        # The reply is heavily settled (high effective N), so it takes a large
+        # dose to override — the graded, evidence-weighted behavior.
+        self.assertEqual(build(1)._best_root_child().action, "alt")           # weak memory yields
+        self.assertEqual(build(500)._best_root_child().action, "remembered")  # strong memory wins
 
     def test_search_returns_backed_up_root_choice(self):
         root = DirichletNode(None, None, self.mcts.prior)
