@@ -57,7 +57,7 @@ class TestMemoryBias(unittest.TestCase):
         memory.add(self.state_after(self.bad_move), [-1.0] * 5)
 
         mcts = BayesianMCTS(
-            optimistic_prior=[1.0, 0.1, 0.1],
+            prior_counts=(1 / 3, 1 / 3, 1 / 3),
             memory=memory,
             rollout_policy=self.rigged_rollout,
         )

@@ -47,21 +47,26 @@ def default_random_rollout(state: AbstractGameState) -> float:
 
 class BayesianMCTS:
     def __init__(self,
-                 optimistic_prior=(1.0, 0.1, 0.1),
+                 prior_counts=(1 / 3, 1 / 3, 1 / 3),
                  memory: Optional[EpisodicMemoryStore] = None,
                  rollout_policy: Optional[Callable[[AbstractGameState], float]] = None,
                  enable_solver: bool = False,
                  use_thompson_sampling: bool = False):
         """
         Args:
-            optimistic_prior: [Win, Draw, Loss] counts for initialization.
+            prior_counts: [Win, Draw, Loss] counts for initialization. The
+                default is neutral (mu = 0) with one phantom observation of
+                total evidence; exploration comes from posterior uncertainty
+                (VPI / Thompson), not prior optimism.
             memory: Optional EpisodicMemoryStore for initializing priors.
-            rollout_policy: Function taking a state and returning a reward float.
+            rollout_policy: Function taking a state and returning a reward
+                float. If it also exposes ``parent_wdl(state)``, every child
+                is engine-evaluated at expansion (one soft observation).
         """
-        if any(p <= 0 for p in optimistic_prior):
+        if any(p <= 0 for p in prior_counts):
             raise ValueError("Priors must be strictly positive.")
 
-        self.prior = list(optimistic_prior)
+        self.prior = list(prior_counts)
         self.memory = memory
         self.rollout_policy = rollout_policy if rollout_policy else default_random_rollout
         self.enable_solver = enable_solver
@@ -205,6 +210,11 @@ class BayesianMCTS:
         actions = state.get_legal_actions()
         node.total_legal_moves = len(actions)
 
+        # If the rollout policy is an engine evaluator, every child gets one
+        # soft observation (its WDL from the parent's perspective) at birth,
+        # so no node in the tree ever carries prior-only phantom value.
+        evaluate = getattr(self.rollout_policy, "parent_wdl", None)
+
         for action in actions:
             child = DirichletNode(node, action, self.prior)
             next_state = state.apply_action(action)
@@ -231,6 +241,12 @@ class BayesianMCTS:
                 if self.enable_solver:
                     # Pass the Q-value directly
                     self._propagate_solve_status(child, reward)
+
+            elif evaluate is not None:
+                w, d, l = evaluate(next_state)
+                child.counts[0] += w
+                child.counts[1] += d
+                child.counts[2] += l
 
             node.children[action] = child
         node.is_expanded = True

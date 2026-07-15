@@ -118,12 +118,12 @@ class TestBayesianMCTS(unittest.TestCase):
         # Grandchild action returns +1.0
         self.mcts._backpropagate(grandchild, 1.0)
 
-        # Grandchild node stores +1.0
-        self.assertEqual(grandchild.counts[0], 2.0)
-        # Child node stores -1.0 (Loss for child player)
-        self.assertAlmostEqual(child.counts[2], 1.1, places=5)
-        # Root node stores +1.0 (Win for root player)
-        self.assertEqual(root.counts[0], 2.0)
+        # Backprop adds exactly one count on top of the prior, alternating
+        # Win/Loss up the path (negamax).
+        w0, d0, l0 = self.mcts.prior
+        self.assertAlmostEqual(grandchild.counts[0], w0 + 1.0, places=5)
+        self.assertAlmostEqual(child.counts[2], l0 + 1.0, places=5)
+        self.assertAlmostEqual(root.counts[0], w0 + 1.0, places=5)
 
     def test_vpi_calculation(self):
         node_certain = DirichletNode(None, None, [100, 0, 0])

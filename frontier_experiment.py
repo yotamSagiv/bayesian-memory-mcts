@@ -33,7 +33,7 @@ SUITE_PATH = "data/puzzle_suite.csv"
 RESULTS_DIR = "results"
 WEIGHTS = "nets/maia-1800.pb.gz"
 
-VPI_THRESHOLDS = [0.1, 0.03, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005]
+VPI_THRESHOLDS = [0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001]
 MAX_SIMS = 1000
 
 _EVAL = None  # per-worker evaluator
@@ -74,6 +74,7 @@ def run_puzzle(args):
                     use_thompson_sampling=False,
                 )
                 t0 = time.time()
+                q0 = _EVAL.queries
                 move, sims = mcts.search(root_state, max_sims, thresh)
                 elapsed = time.time() - t0
 
@@ -86,6 +87,7 @@ def run_puzzle(args):
                     "repeat": rep,
                     "success": int(move_uci == solution_uci),
                     "sims": sims,
+                    "evals": _EVAL.queries - q0,
                     "time": round(elapsed, 4),
                     "move": move_uci,
                     "proven": int(mcts.root.solved_outcome is not None),

@@ -18,6 +18,8 @@
 #   CONDA_ENV   : conda env with bulletchess + numpy
 #   LC0_PATH    : path to the lc0 binary (defaults to `lc0` on PATH)
 #   LC0_BACKEND : lc0 backend (empty = lc0 default, cuda-auto)
+#   EXTRA_ARGS  : optional extra frontier_experiment.py flags, e.g.
+#                 "--limit 3 --repeats 1 --out results/smoke.json" for a smoke run
 
 module purge
 module load cudatoolkit/12.8
@@ -37,4 +39,5 @@ python frontier_experiment.py \
     --repeats 3 \
     --lc0-path "${LC0_PATH:-lc0}" \
     ${BACKEND_ARG} \
-    --out results/frontier_full.json
+    --out results/frontier_full.json \
+    ${EXTRA_ARGS}

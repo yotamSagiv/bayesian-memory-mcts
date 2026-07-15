@@ -71,7 +71,7 @@ def run_single_trial(puzzle: Puzzle,
 
     # 2. Setup MCTS
     mcts = BayesianMCTS(
-        optimistic_prior=[1.0, 0.1, 0.1],  # [Win, Draw, Loss]
+        prior_counts=(1 / 3, 1 / 3, 1 / 3),
         memory=memory,
         rollout_policy=heuristic_chess_rollout,
         enable_solver=config.enable_solver,

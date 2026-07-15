@@ -37,6 +37,7 @@ class Lc0WDLEvaluator:
         self._cache: dict = {}
         self._proc: Optional[subprocess.Popen] = None
         self._restarts = 0
+        self.queries = 0  # every WDL lookup, cache hits included
         self._start_engine()
 
     # --- Engine management ---
@@ -99,6 +100,7 @@ class Lc0WDLEvaluator:
         occasionally wedge or die mid-search (known behaviour of this
         build; the CTS provider restarts its engines for the same reason).
         """
+        self.queries += 1
         key = " ".join(fen.split(" ")[:4])
         if key in self._cache:
             return self._cache[key]
@@ -135,6 +137,21 @@ class Lc0WDLEvaluator:
 
         self._cache[key] = probs
         return probs
+
+    def parent_wdl(self, state: AbstractGameState) -> Tuple[float, float, float]:
+        """(P(win), P(draw), P(loss)) from the perspective of the player who
+        just moved into ``state`` — the orientation of the node's counts.
+        Used by MCTS expansion to give each child one soft observation."""
+        if state.is_terminal():
+            r = state.get_reward()
+            if r > 0:
+                return (1.0, 0.0, 0.0)
+            if r < 0:
+                return (0.0, 0.0, 1.0)
+            return (0.0, 1.0, 0.0)
+
+        w, d, l = self.wdl(state.board.fen())
+        return (l, d, w)
 
     def __call__(self, state: AbstractGameState) -> float:
         # Terminal positions carry an exact reward; mirror default_random_rollout.

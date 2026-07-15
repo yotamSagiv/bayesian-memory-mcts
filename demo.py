@@ -18,7 +18,7 @@ def main():
     memory.add(root_state.apply_action(solution_move), [1.0] * 5)
 
     mcts = BayesianMCTS(
-        optimistic_prior=[1.0, 0.1, 0.1],
+        prior_counts=(1 / 3, 1 / 3, 1 / 3),
         memory=memory,
         rollout_policy=heuristic_chess_rollout,
         enable_solver=True,
