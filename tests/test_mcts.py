@@ -217,6 +217,26 @@ class TestBayesianMCTS(unittest.TestCase):
         self.assertEqual(build(1)._best_root_child().action, "alt")           # weak memory yields
         self.assertEqual(build(500)._best_root_child().action, "remembered")  # strong memory wins
 
+    def test_memory_counted_once_for_unexplored_move(self):
+        # An unexplored move's counts already contain its memory, so the
+        # decision must not fold it in again. Counted once, the remembered
+        # move is worth 1/3 and loses to alt (~0.43); counted twice it would
+        # be worth ~0.46 and win.
+        root = DirichletNode(None, None, self.mcts.prior)
+        root.is_expanded = True
+
+        remembered = DirichletNode(root, "remembered", self.mcts.prior)
+        remembered.integrate_memory_samples([1.0])
+        remembered.update((0.3, 0.4, 0.3))
+        alt = DirichletNode(root, "alt", [1.0, 0.5, 0.25])
+
+        root.children["remembered"] = remembered
+        root.children["alt"] = alt
+        self.mcts.root = root
+
+        self.assertAlmostEqual(remembered.mu, 1 / 3, places=5)
+        self.assertEqual(self.mcts._best_root_child().action, "alt")
+
     def test_search_returns_backed_up_root_choice(self):
         root = DirichletNode(None, None, self.mcts.prior)
         root.is_expanded = True

@@ -429,16 +429,21 @@ class BayesianMCTS:
 
     def _best_root_child(self) -> DirichletNode:
         # Non-optimistic minimax for the decision; the distributional backup
-        # only weights memory, so skip it entirely when no root child carries
-        # memory (e.g. every memoryless search) — it is otherwise a full-tree
-        # leaf quadrature computed for nothing.
-        has_memory = any(ch.memory_counts.sum() > 0 for ch in self.root.children.values())
-        cdf = self._all_node_cdfs() if has_memory else None
+        # only weights memory. Memory is folded in only for explored children:
+        # their minimax value comes from the replies and so lacks it, whereas
+        # an unexplored child's own counts already contain it. Skip the backup
+        # when no child needs the fold-in (e.g. every memoryless search) — it
+        # is otherwise a full-tree leaf quadrature computed for nothing.
+        def needs_memory(child):
+            return bool(child.children) and child.memory_counts.sum() > 0
+
+        cdf = (self._all_node_cdfs()
+               if any(map(needs_memory, self.root.children.values())) else None)
         vmemo: dict = {}
 
         def value(child):
             mean = self._minimax_value(child, vmemo)
-            if cdf is None or child.memory_counts.sum() <= 0:
+            if not needs_memory(child):
                 return mean
             return self._memory_adjusted_value(mean, cdf[id(child)], child.memory_counts)
 
