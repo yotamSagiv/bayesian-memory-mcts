@@ -13,6 +13,7 @@ Usage:
     python plot_frontier.py [--results results/frontier_full.json] [--dose-threshold 0.01]
 """
 import argparse
+import glob as globmod
 import json
 from collections import defaultdict
 
@@ -177,13 +178,20 @@ def plot_dose_response(agg, mem_levels, dose_threshold, out_prefix):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--results", default="results/frontier_full.json")
+    parser.add_argument("--results", default="results/frontier_full*.json",
+                        help="result file or glob (shards are merged)")
     parser.add_argument("--dose-threshold", type=float, default=0.01)
     parser.add_argument("--out-prefix", default="results/fig")
     args = parser.parse_args()
 
-    with open(args.results) as f:
-        data = json.load(f)
+    paths = sorted(globmod.glob(args.results)) or [args.results]
+    data = {"records": []}
+    for path in paths:
+        with open(path) as f:
+            data["records"].extend(json.load(f)["records"])
+    n_puzzles = len({r["puzzle_id"] for r in data["records"]})
+    print(f"{len(data['records'])} records / {n_puzzles} puzzles "
+          f"from {len(paths)} file(s)")
 
     greedy_acc = None
     try:

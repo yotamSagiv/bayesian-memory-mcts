@@ -50,9 +50,14 @@ if [ "${LC0_BACKEND_OPTS}" != "none" ]; then
     BACKEND_OPTS_ARG="--backend-opts ${LC0_BACKEND_OPTS}"
 fi
 
+# Job-array sharding: submit with `--array=0-23` and `--export=...,N_SHARDS=24`.
+# Each array task runs a balanced slice of puzzles and writes
+# results/frontier_full_shard<id>.json; plot_frontier.py merges them.
 python frontier_experiment.py \
     --workers "${SLURM_CPUS_PER_TASK}" \
     --repeats 1 \
+    --n-shards "${N_SHARDS:-1}" \
+    --shard-id "${SLURM_ARRAY_TASK_ID:-0}" \
     --lc0-path "${LC0_PATH:-lc0}" \
     ${BACKEND_ARG} \
     ${BACKEND_OPTS_ARG} \

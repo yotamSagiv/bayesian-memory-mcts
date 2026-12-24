@@ -126,6 +126,10 @@ def main():
     parser.add_argument("--limit", type=int, default=0, help="Only run first N puzzles (smoke test)")
     parser.add_argument("--puzzle-ids", type=str, nargs="+", default=None,
                         help="run only these PuzzleIds (e.g. a specific hard subset)")
+    parser.add_argument("--n-shards", type=int, default=1,
+                        help="split puzzles into this many shards for a job array")
+    parser.add_argument("--shard-id", type=int, default=0,
+                        help="which shard [0, n-shards) this job runs")
     parser.add_argument("--out", type=str, default=None)
     args = parser.parse_args()
 
@@ -142,15 +146,22 @@ def main():
     tasks = [(row, thresholds, mem_levels, args.repeats, args.max_sims)
              for row in puzzles]
     # The suite is ordered by rating band; shuffle (deterministically) so
-    # hard puzzles interleave and the progress line is an honest ETA.
+    # hard puzzles interleave and the progress line is an honest ETA. Sharding
+    # slices AFTER the shuffle, so every shard gets a balanced rating mix.
     random.Random(0).shuffle(tasks)
+    if args.n_shards > 1:
+        tasks = tasks[args.shard_id::args.n_shards]
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     out_path = args.out or os.path.join(RESULTS_DIR, "frontier_results.json")
+    if args.n_shards > 1:
+        root, ext = os.path.splitext(out_path)
+        out_path = f"{root}_shard{args.shard_id}{ext}"
 
-    print(f"{len(puzzles)} puzzles x {len(mem_levels)} mem levels x "
+    print(f"shard {args.shard_id}/{args.n_shards}: "
+          f"{len(tasks)} puzzles x {len(mem_levels)} mem levels x "
           f"{len(thresholds)} thresholds x {args.repeats} repeats "
-          f"= {len(puzzles) * len(mem_levels) * len(thresholds) * args.repeats} searches")
+          f"= {len(tasks) * len(mem_levels) * len(thresholds) * args.repeats} searches")
 
     def dump(records):
         with open(out_path, "w") as f:

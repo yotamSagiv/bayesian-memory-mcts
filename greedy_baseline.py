@@ -22,10 +22,11 @@ from frontier_experiment import puzzle_position, SUITE_PATH, WEIGHTS
 _EVAL = None
 
 
-def _init(weights, backend, lc0_path):
+def _init(weights, backend, lc0_path, backend_opts):
     global _EVAL
     _EVAL = Lc0WDLEvaluator(weights, lc0_path=lc0_path, backend=backend,
-                            seed=os.getpid(), n_engines=1, cache_root="cache")
+                            seed=os.getpid(), n_engines=1, cache_root="cache",
+                            backend_opts=backend_opts)
 
 
 def _q_after(state, uci):
@@ -54,6 +55,8 @@ def main():
     ap.add_argument("--lc0-path", default="lc0")
     ap.add_argument("--weights", default=WEIGHTS)
     ap.add_argument("--backend", default=None)
+    ap.add_argument("--backend-opts", type=str, default="",
+                    help="lc0 --backend-opts, e.g. max_batch=8 on CUDA")
     ap.add_argument("--out", default="results/greedy.json")
     args = ap.parse_args()
 
@@ -61,7 +64,8 @@ def main():
         puzzles = list(csv.DictReader(f))
 
     with mp.Pool(args.workers, initializer=_init,
-                 initargs=(args.weights, args.backend, args.lc0_path)) as pool:
+                 initargs=(args.weights, args.backend, args.lc0_path,
+                           args.backend_opts or None)) as pool:
         records = pool.map(_run, puzzles)
 
     acc = sum(r["success"] for r in records) / len(records)
