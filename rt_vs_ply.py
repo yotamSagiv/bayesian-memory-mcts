@@ -1,7 +1,7 @@
 """
 Synthetic-memory replay: model search-iterations-to-decision vs. ply, memory vs.
 memoryless, on real Lichess games — the chess analogue of the submission's
-Fig 4a (whose FIAR version was likewise generated with implanted memories).
+Fig 4a.
 
 Memory is ENGINEERED, not extracted: retrieving a position at game ply k yields
     n(k) = n0 * exp(-k / tau)
