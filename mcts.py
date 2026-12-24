@@ -497,7 +497,7 @@ class BayesianMCTS:
             f"{step:<5} | SOL: {s_mu:>5} (N={s_n:>5}) {s_uc} | BEST: {b_uci:<5} {b_mu:>5} (N={b_n:>5}) | PV: {b_uci} {pv_str}")
 
     def search(self, root_state: AbstractGameState, max_simulations: int, vpi_threshold: float,
-               debug_interval: int = 0, solution_uci: str = None):
+               debug_interval: int = 0, solution_uci: str = None, decide: bool = True):
         if root_state.is_terminal():
             return None, 0
 
@@ -570,7 +570,14 @@ class BayesianMCTS:
         if debug_interval > 0:
             self._print_debug_stats(sims, self.root, solution_uci)
 
-        best_child = self._best_root_child()
+        # ``decide=False`` skips the memory-adjusted decision (a full-tree C51
+        # histogram backup that runs whenever memory fired). The RT experiment
+        # measures ``sims`` — deliberation steps, set by the stopping rule — and
+        # never uses the returned move, so it opts out of that per-decision cost.
+        if decide:
+            best_child = self._best_root_child()
+        else:
+            best_child = max(self.root.children.values(), key=lambda c: c.mu)
 
         if debug_interval > 0:
             print(f"   [STOP REASON] {termination_reason}")

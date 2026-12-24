@@ -94,12 +94,13 @@ class DirichletNode:
 
     def integrate_memory_samples(self, samples: List[float]):
         """Ingests historical outcomes into both the working counts (for the
-        VPI search) and the separate memory tally (for the backup prior)."""
-        for outcome in samples:
-            self.update(outcome)
-            if outcome == 1.0:
-                self.memory_counts[0] += 1.0
-            elif outcome == 0.0:
-                self.memory_counts[1] += 1.0
-            elif outcome == -1.0:
-                self.memory_counts[2] += 1.0
+        VPI search) and the separate memory tally (for the backup prior).
+        Tallied once and added vectorially — sample lists can run to
+        thousands (synthetic memory), so a per-sample update loop is a real
+        per-expansion cost."""
+        add = np.array([samples.count(1.0), samples.count(0.0),
+                        samples.count(-1.0)], dtype=np.float32)
+        if add.sum() != len(samples):
+            raise ValueError("memory samples must be 1.0, 0.0, or -1.0")
+        self.counts += add
+        self.memory_counts += add
